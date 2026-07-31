@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <title>後龍潮汐資料</title>
+  <title>苗栗縣後龍鎮潮汐資料</title>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -23,7 +23,7 @@
       padding: 15px;
       white-space: pre-wrap;
       border-radius: 5px;
-      max-height: 500px;
+      max-height: 550px;
       overflow-y: auto;
     }
   </style>
@@ -31,32 +31,22 @@
 
 <body>
 
-  <h1>後龍水尾潮汐資料</h1>
+  <h1>苗栗縣後龍鎮潮汐資料</h1>
 
   <button onclick="getTide()">抓取潮汐資料</button>
   <button onclick="saveTxt()">下載文字檔</button>
 
   <h2>資料內容</h2>
-  <pre id="result">尚未抓取資料</pre>
+  <pre id="result">點擊上方按鈕開始抓取資料...</pre>
 
   <script>
     let tideText = "";
 
-    // =========================
-    // CWA API 設定
-    // =========================
-    // 你的 CWA 授權碼
+    // 氣象署授權碼與 API 網址 (鎖定 苗栗縣後龍鎮)
     const API_KEY = "CWA-16D31C9E-3B51-46D7-ACD6-A9CA840DA537";
+    const locationName = encodeURIComponent("苗栗縣後龍鎮");
+    const url = `https://opendata.cwa.gov.tw/api/v1/rest/datastore/F-A0021-001?Authorization=${API_KEY}&LocationName=${locationName}`;
 
-    // 未來 1 個月精細潮汐預報資料集 ID
-    const DATASET = "F-A0021-001";
-
-    // 指定抓取苗栗縣後龍鎮附近的潮汐測站 (例如: 後龍水尾或龍鳳漁港)
-    const url = `https://opendata.cwa.gov.tw/api/v1/rest/datastore/${DATASET}?Authorization=${API_KEY}&LocationName=${encodeURIComponent("苗栗縣")}`;
-
-    // =========================
-    // 抓取資料
-    // =========================
     async function getTide() {
       const resultEl = document.getElementById("result");
       resultEl.innerText = "資料載入中，請稍候...";
@@ -69,81 +59,65 @@
         }
 
         let data = await response.json();
-        console.log("完整 API 資料：", data);
+        console.log("完整回傳資料：", data);
 
         tideText = "";
 
-        // 剖析 CWA F-A0021-001 深度結構
-        const locations = data.records.location;
+        // 剖析實測 JSON 結構
+        const forecastList = data.records.TideForecasts;
 
-        if (!locations || locations.length === 0) {
-          resultEl.innerText = "找不到相關潮汐測站資料";
+        if (!forecastList || forecastList.length === 0) {
+          resultEl.innerText = "找不到苗栗縣後龍鎮的潮汐資料。";
           return;
         }
 
-        locations.forEach(loc => {
-          const county = loc.locationName; // 縣市 (苗栗縣)
-          
-          // 走訪該縣市底下的所有潮汐測站
-          loc.station.forEach(station => {
-            const stationName = station.stationName; // 測站名稱 (如: 水尾)
+        const locationObj = forecastList[0].Location;
+        const targetName = locationObj.LocationName; // 苗栗縣後龍鎮
+        const dailyList = locationObj.TimePeriods.Daily;
 
-            tideText += `=====================================\n`;
-            tideText += `地點：${county} - ${stationName}\n`;
-            tideText += `=====================================\n`;
+        tideText += `=====================================\n`;
+        tideText += `地點：${targetName}\n`;
+        tideText += `=====================================\n\n`;
 
-            // 走訪時間段
-            station.validTime.forEach(vt => {
-              // 抓取 Tide 潮汐元素
-              const tideElement = vt.weatherElement.find(el => el.elementName === "Tide");
+        // 按日期排序 (API 回傳的日期可能是散亂的，這裡做自動排序)
+        dailyList.sort((a, b) => new Date(a.Date) - new Date(b.Date));
 
-              if (tideElement && tideElement.time) {
-                tideElement.time.forEach(t => {
-                  const dataTime = t.dataTime || "未知時間";
-                  
-                  // 解析潮位與高度
-                  let tideStatus = "";
-                  let tideHeight = "";
+        dailyList.forEach(day => {
+          tideText += `📅 日期：${day.Date} (農曆 ${day.LunarDate}) | 潮差：${day.TideRange}潮\n`;
+          tideText += `--------------------------------------------------\n`;
 
-                  if (t.parameter) {
-                    t.parameter.forEach(p => {
-                      if (p.parameterName === "潮位") tideStatus = p.parameterValue;
-                      if (p.parameterName === "相對海平面高度") tideHeight = p.parameterValue;
-                    });
-                  }
+          day.Time.forEach(t => {
+            // ISO 時間轉成易讀格式
+            const timeFormatted = t.DateTime.replace("+08:00", "").replace("T", " ");
+            const status = t.Tide; // 滿潮 / 乾潮
+            
+            // 抓取不同基準的高度 (以相對海平面高度為例)
+            const heightTWVD = t.TideHeights.AboveTWVD + " cm";
 
-                  tideText += `時間：${dataTime} | 潮汐：${tideStatus} | 高度：${tideHeight}\n`;
-                });
-              }
-            });
-
-            tideText += "\n";
+            tideText += `  時間：${timeFormatted} | 狀態：${status} | 潮高(TWVD)：${heightTWVD}\n`;
           });
+
+          tideText += `\n`;
         });
 
-        resultEl.innerText = tideText || "沒有取得有效的潮汐紀錄";
+        resultEl.innerText = tideText;
 
       } catch (error) {
         resultEl.innerText = "抓取失敗：\n" + error.message;
       }
     }
 
-    // =========================
-    // 下載 TXT
-    // =========================
+    // 下載文字檔
     function saveTxt() {
       if (tideText === "") {
-        alert("請先點擊『抓取潮汐資料』！");
+        alert("請先抓取資料！");
         return;
       }
 
-      let blob = new Blob([tideText], {
-        type: "text/plain;charset=utf-8"
-      });
-
+      let blob = new Blob([tideText], { type: "text/plain;charset=utf-8" });
       let a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "後龍潮汐資料.txt";
+      a.download = "苗栗縣後龍鎮潮汐預報.txt";
       a.click();
     }
   </script>
